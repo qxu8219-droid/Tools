@@ -1,6 +1,7 @@
 """Core models and exceptions for video frame extractor."""
 
 from .exceptions import (
+    VideoFrameExtractorException,
     FFmpegNotFoundError,
     VideoCorruptedError,
     InsufficientDiskSpaceError,
@@ -16,6 +17,7 @@ from .models import (
 )
 
 __all__ = [
+    "VideoFrameExtractorException",
     "FFmpegNotFoundError",
     "VideoCorruptedError",
     "InsufficientDiskSpaceError",

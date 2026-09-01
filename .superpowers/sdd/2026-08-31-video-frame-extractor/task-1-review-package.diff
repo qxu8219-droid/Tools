@@ -1,0 +1,403 @@
+diff --git a/video_frame_extractor/src/core/__init__.py b/video_frame_extractor/src/core/__init__.py
+new file mode 100644
+index 0000000..22689d8
+--- /dev/null
++++ b/video_frame_extractor/src/core/__init__.py
+@@ -0,0 +1,29 @@
++"""Core models and exceptions for video frame extractor."""
++
++from .exceptions import (
++    FFmpegNotFoundError,
++    VideoCorruptedError,
++    InsufficientDiskSpaceError,
++    InvalidConfigurationError,
++)
++from .models import (
++    OutputMode,
++    VideoInfo,
++    CameraSet,
++    EpisodeMetadata,
++    ValidationResult,
++    ProcessingResult,
++)
++
++__all__ = [
++    "FFmpegNotFoundError",
++    "VideoCorruptedError",
++    "InsufficientDiskSpaceError",
++    "InvalidConfigurationError",
++    "OutputMode",
++    "VideoInfo",
++    "CameraSet",
++    "EpisodeMetadata",
++    "ValidationResult",
++    "ProcessingResult",
++]
+diff --git a/video_frame_extractor/src/core/exceptions.py b/video_frame_extractor/src/core/exceptions.py
+new file mode 100644
+index 0000000..760c170
+--- /dev/null
++++ b/video_frame_extractor/src/core/exceptions.py
+@@ -0,0 +1,21 @@
++"""Custom exceptions for video frame extractor."""
++
++
++class FFmpegNotFoundError(Exception):
++    """Raised when FFmpeg is not found in the system."""
++    pass
++
++
++class VideoCorruptedError(Exception):
++    """Raised when a video file is corrupted or unreadable."""
++    pass
++
++
++class InsufficientDiskSpaceError(Exception):
++    """Raised when there is insufficient disk space for extraction."""
++    pass
++
++
++class InvalidConfigurationError(Exception):
++    """Raised when configuration is invalid or missing required fields."""
++    pass
+diff --git a/video_frame_extractor/src/core/models.py b/video_frame_extractor/src/core/models.py
+new file mode 100644
+index 0000000..60ed233
+--- /dev/null
++++ b/video_frame_extractor/src/core/models.py
+@@ -0,0 +1,80 @@
++"""Core data models for video frame extractor."""
++
++from dataclasses import dataclass
++from datetime import datetime
++from enum import Enum
++from typing import Dict, List, Optional
++
++
++class OutputMode(Enum):
++    """Output mode for frame extraction."""
++    SEPARATE = "A"
++    SHARED = "B"
++
++
++@dataclass
++class VideoInfo:
++    """Information about a video file."""
++    path: str
++    width: int
++    height: int
++    fps: float
++    frame_count: int
++    duration: float
++
++
++@dataclass
++class CameraSet:
++    """Set of camera video paths for an episode."""
++    cam_high: Optional[str] = None
++    cam_high_right: Optional[str] = None
++    cam_left_wrist: Optional[str] = None
++    cam_right_wrist: Optional[str] = None
++
++    def to_dict(self) -> Dict[str, Optional[str]]:
++        """Convert camera set to dictionary."""
++        return {
++            "cam_high": self.cam_high,
++            "cam_high_right": self.cam_high_right,
++            "cam_left_wrist": self.cam_left_wrist,
++            "cam_right_wrist": self.cam_right_wrist,
++        }
++
++    def is_complete(self) -> bool:
++        """Check if all cameras are present."""
++        return all([
++            self.cam_high is not None,
++            self.cam_high_right is not None,
++            self.cam_left_wrist is not None,
++            self.cam_right_wrist is not None,
++        ])
++
++
++@dataclass
++class EpisodeMetadata:
++    """Metadata for an episode."""
++    episode_id: str
++    original_path: str
++    session_timestamp: datetime
++    cameras: CameraSet
++    video_infos: Dict[str, VideoInfo]
++
++
++@dataclass
++class ValidationResult:
++    """Result of video validation."""
++    is_valid: bool
++    min_frame_count: int
++    warnings: List[str]
++    errors: List[str]
++
++
++@dataclass
++class ProcessingResult:
++    """Result of frame extraction processing."""
++    episode_id: str
++    success: bool
++    frames_extracted: int
++    warnings: List[str]
++    errors: List[str]
++    processing_time: float
+diff --git a/video_frame_extractor/tests/__init__.py b/video_frame_extractor/tests/__init__.py
+new file mode 100644
+index 0000000..d4839a6
+--- /dev/null
++++ b/video_frame_extractor/tests/__init__.py
+@@ -0,0 +1 @@
++# Tests package
+diff --git a/video_frame_extractor/tests/test_core/__init__.py b/video_frame_extractor/tests/test_core/__init__.py
+new file mode 100644
+index 0000000..d62ca33
+--- /dev/null
++++ b/video_frame_extractor/tests/test_core/__init__.py
+@@ -0,0 +1 @@
++# Core tests package
+diff --git a/video_frame_extractor/tests/test_core/test_models.py b/video_frame_extractor/tests/test_core/test_models.py
+new file mode 100644
+index 0000000..337803f
+--- /dev/null
++++ b/video_frame_extractor/tests/test_core/test_models.py
+@@ -0,0 +1,235 @@
++import unittest
++from datetime import datetime
++from pathlib import Path
++
++from src.core.models import (
++    OutputMode,
++    VideoInfo,
++    CameraSet,
++    EpisodeMetadata,
++    ValidationResult,
++    ProcessingResult,
++)
++from src.core.exceptions import (
++    FFmpegNotFoundError,
++    VideoCorruptedError,
++    InsufficientDiskSpaceError,
++    InvalidConfigurationError,
++)
++
++
++class TestOutputMode(unittest.TestCase):
++    def test_output_mode_values(self):
++        """Test OutputMode enum has correct values"""
++        self.assertEqual(OutputMode.SEPARATE.value, "A")
++        self.assertEqual(OutputMode.SHARED.value, "B")
++
++
++class TestVideoInfo(unittest.TestCase):
++    def test_video_info_creation(self):
++        """Test VideoInfo dataclass creation"""
++        video_info = VideoInfo(
++            path="/path/to/video.mp4",
++            width=1920,
++            height=1080,
++            fps=30.0,
++            frame_count=900,
++            duration=30.0,
++        )
++        self.assertEqual(video_info.path, "/path/to/video.mp4")
++        self.assertEqual(video_info.width, 1920)
++        self.assertEqual(video_info.height, 1080)
++        self.assertEqual(video_info.fps, 30.0)
++        self.assertEqual(video_info.frame_count, 900)
++        self.assertEqual(video_info.duration, 30.0)
++
++
++class TestCameraSet(unittest.TestCase):
++    def test_camera_set_creation(self):
++        """Test CameraSet dataclass creation"""
++        camera_set = CameraSet(
++            cam_high="high.mp4",
++            cam_high_right="high_right.mp4",
++            cam_left_wrist="left_wrist.mp4",
++            cam_right_wrist="right_wrist.mp4",
++        )
++        self.assertEqual(camera_set.cam_high, "high.mp4")
++        self.assertEqual(camera_set.cam_high_right, "high_right.mp4")
++        self.assertEqual(camera_set.cam_left_wrist, "left_wrist.mp4")
++        self.assertEqual(camera_set.cam_right_wrist, "right_wrist.mp4")
++
++    def test_camera_set_to_dict(self):
++        """Test CameraSet to_dict method"""
++        camera_set = CameraSet(
++            cam_high="high.mp4",
++            cam_high_right="high_right.mp4",
++            cam_left_wrist="left_wrist.mp4",
++            cam_right_wrist="right_wrist.mp4",
++        )
++        expected = {
++            "cam_high": "high.mp4",
++            "cam_high_right": "high_right.mp4",
++            "cam_left_wrist": "left_wrist.mp4",
++            "cam_right_wrist": "right_wrist.mp4",
++        }
++        self.assertEqual(camera_set.to_dict(), expected)
++
++    def test_camera_set_is_complete_all_cameras(self):
++        """Test is_complete returns True when all cameras present"""
++        camera_set = CameraSet(
++            cam_high="high.mp4",
++            cam_high_right="high_right.mp4",
++            cam_left_wrist="left_wrist.mp4",
++            cam_right_wrist="right_wrist.mp4",
++        )
++        self.assertTrue(camera_set.is_complete())
++
++    def test_camera_set_is_complete_missing_camera(self):
++        """Test is_complete returns False when camera is None"""
++        camera_set = CameraSet(
++            cam_high="high.mp4",
++            cam_high_right=None,
++            cam_left_wrist="left_wrist.mp4",
++            cam_right_wrist="right_wrist.mp4",
++        )
++        self.assertFalse(camera_set.is_complete())
++
++    def test_camera_set_is_complete_all_none(self):
++        """Test is_complete returns False when all cameras are None"""
++        camera_set = CameraSet(
++            cam_high=None,
++            cam_high_right=None,
++            cam_left_wrist=None,
++            cam_right_wrist=None,
++        )
++        self.assertFalse(camera_set.is_complete())
++
++
++class TestEpisodeMetadata(unittest.TestCase):
++    def test_episode_metadata_creation(self):
++        """Test EpisodeMetadata dataclass creation"""
++        cameras = CameraSet(
++            cam_high="high.mp4",
++            cam_high_right="high_right.mp4",
++            cam_left_wrist="left_wrist.mp4",
++            cam_right_wrist="right_wrist.mp4",
++        )
++        video_infos = {
++            "cam_high": VideoInfo(
++                path="/path/high.mp4",
++                width=1920,
++                height=1080,
++                fps=30.0,
++                frame_count=900,
++                duration=30.0,
++            )
++        }
++        timestamp = datetime(2026, 8, 31, 12, 0, 0)
++
++        metadata = EpisodeMetadata(
++            episode_id="episode_001",
++            original_path="/path/to/episode",
++            session_timestamp=timestamp,
++            cameras=cameras,
++            video_infos=video_infos,
++        )
++
++        self.assertEqual(metadata.episode_id, "episode_001")
++        self.assertEqual(metadata.original_path, "/path/to/episode")
++        self.assertEqual(metadata.session_timestamp, timestamp)
++        self.assertEqual(metadata.cameras, cameras)
++        self.assertEqual(metadata.video_infos, video_infos)
++
++
++class TestValidationResult(unittest.TestCase):
++    def test_validation_result_valid(self):
++        """Test ValidationResult dataclass for valid case"""
++        result = ValidationResult(
++            is_valid=True,
++            min_frame_count=900,
++            warnings=[],
++            errors=[],
++        )
++        self.assertTrue(result.is_valid)
++        self.assertEqual(result.min_frame_count, 900)
++        self.assertEqual(result.warnings, [])
++        self.assertEqual(result.errors, [])
++
++    def test_validation_result_invalid(self):
++        """Test ValidationResult dataclass for invalid case"""
++        result = ValidationResult(
++            is_valid=False,
++            min_frame_count=0,
++            warnings=["Warning message"],
++            errors=["Error message"],
++        )
++        self.assertFalse(result.is_valid)
++        self.assertEqual(result.min_frame_count, 0)
++        self.assertEqual(result.warnings, ["Warning message"])
++        self.assertEqual(result.errors, ["Error message"])
++
++
++class TestProcessingResult(unittest.TestCase):
++    def test_processing_result_success(self):
++        """Test ProcessingResult dataclass for successful processing"""
++        result = ProcessingResult(
++            episode_id="episode_001",
++            success=True,
++            frames_extracted=900,
++            warnings=[],
++            errors=[],
++            processing_time=45.5,
++        )
++        self.assertEqual(result.episode_id, "episode_001")
++        self.assertTrue(result.success)
++        self.assertEqual(result.frames_extracted, 900)
++        self.assertEqual(result.warnings, [])
++        self.assertEqual(result.errors, [])
++        self.assertEqual(result.processing_time, 45.5)
++
++    def test_processing_result_failure(self):
++        """Test ProcessingResult dataclass for failed processing"""
++        result = ProcessingResult(
++            episode_id="episode_002",
++            success=False,
++            frames_extracted=0,
++            warnings=["Low disk space"],
++            errors=["FFmpeg error"],
++            processing_time=5.0,
++        )
++        self.assertEqual(result.episode_id, "episode_002")
++        self.assertFalse(result.success)
++        self.assertEqual(result.frames_extracted, 0)
++        self.assertEqual(result.warnings, ["Low disk space"])
++        self.assertEqual(result.errors, ["FFmpeg error"])
++        self.assertEqual(result.processing_time, 5.0)
++
++
++class TestExceptions(unittest.TestCase):
++    def test_ffmpeg_not_found_error(self):
++        """Test FFmpegNotFoundError exception"""
++        with self.assertRaises(FFmpegNotFoundError) as context:
++            raise FFmpegNotFoundError("FFmpeg not found")
++        self.assertEqual(str(context.exception), "FFmpeg not found")
++
++    def test_video_corrupted_error(self):
++        """Test VideoCorruptedError exception"""
++        with self.assertRaises(VideoCorruptedError) as context:
++            raise VideoCorruptedError("Video is corrupted")
++        self.assertEqual(str(context.exception), "Video is corrupted")
++
++    def test_insufficient_disk_space_error(self):
++        """Test InsufficientDiskSpaceError exception"""
++        with self.assertRaises(InsufficientDiskSpaceError) as context:
++            raise InsufficientDiskSpaceError("Not enough disk space")
++        self.assertEqual(str(context.exception), "Not enough disk space")
++
++    def test_invalid_configuration_error(self):
++        """Test InvalidConfigurationError exception"""
++        with self.assertRaises(InvalidConfigurationError) as context:
++            raise InvalidConfigurationError("Invalid configuration")
++        self.assertEqual(str(context.exception), "Invalid configuration")
++
++
++if __name__ == "__main__":
++    unittest.main()

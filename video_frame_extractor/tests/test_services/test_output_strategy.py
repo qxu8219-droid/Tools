@@ -27,7 +27,7 @@ class TestSeparateDirectoryStrategy:
             output_dir=output_dir
         )
 
-        expected = Path("/data/outputs/observation.images.cam_high/episode_001_frame_000100.png")
+        expected = Path("/data/outputs/observation.images.cam_high/episode_000001_frame_000100.png")
         assert result == expected
 
     def test_get_output_path_different_camera(self):
@@ -42,7 +42,7 @@ class TestSeparateDirectoryStrategy:
             output_dir=output_dir
         )
 
-        expected = Path("/data/outputs/observation.images.cam_left_wrist/episode_005_frame_000999.png")
+        expected = Path("/data/outputs/observation.images.cam_left_wrist/episode_000005_frame_000999.png")
         assert result == expected
 
     def test_get_output_path_large_numbers(self):
@@ -57,7 +57,7 @@ class TestSeparateDirectoryStrategy:
             output_dir=output_dir
         )
 
-        expected = Path("/data/outputs/observation.images.cam_right_wrist/episode_999_frame_123456.png")
+        expected = Path("/data/outputs/observation.images.cam_right_wrist/episode_000999_frame_123456.png")
         assert result == expected
 
 
@@ -76,7 +76,7 @@ class TestSharedDirectoryStrategy:
             output_dir=output_dir
         )
 
-        expected = Path("/data/outputs/episode_001_cam_high_frame_000100.png")
+        expected = Path("/data/outputs/episode_000001_cam_high_frame_000100.png")
         assert result == expected
 
     def test_get_output_path_different_cameras_different_paths(self):
@@ -100,8 +100,8 @@ class TestSharedDirectoryStrategy:
 
         # In shared mode, camera name is included to prevent file collisions
         assert result1 != result2
-        assert result1 == Path("/data/outputs/episode_002_cam_high_frame_000050.png")
-        assert result2 == Path("/data/outputs/episode_002_cam_left_wrist_frame_000050.png")
+        assert result1 == Path("/data/outputs/episode_000002_cam_high_frame_000050.png")
+        assert result2 == Path("/data/outputs/episode_000002_cam_left_wrist_frame_000050.png")
 
     def test_get_output_path_large_numbers(self):
         """Test path generation with large episode and frame IDs."""
@@ -115,7 +115,7 @@ class TestSharedDirectoryStrategy:
             output_dir=output_dir
         )
 
-        expected = Path("/data/outputs/episode_999_cam_high_right_frame_123456.png")
+        expected = Path("/data/outputs/episode_000999_cam_high_right_frame_123456.png")
         assert result == expected
 
 
@@ -173,5 +173,5 @@ class TestOutputStrategyFactory:
             output_dir=Path("/test")
         )
 
-        expected = Path("/test/observation.images.cam_high/episode_010_frame_000005.png")
+        expected = Path("/test/observation.images.cam_high/episode_000010_frame_000005.png")
         assert result == expected

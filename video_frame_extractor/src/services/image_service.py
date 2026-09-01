@@ -85,9 +85,8 @@ class ImageService:
             try:
                 self.resize_image(image_files[i], output_paths[i])
                 resized_count += 1
-            except Exception as e:
-                # Log error but continue with next image
-                # In production, proper logging should be used
+            except Exception:
+                # Skip failed images and continue processing
                 continue
 
         return resized_count

@@ -56,7 +56,7 @@ class SharedDirectoryStrategy(OutputStrategy):
     """Strategy for SHARED output mode.
 
     All cameras share the same output directory.
-    Path format: {output_dir}/episode_{episode_id:03d}_frame_{frame_id:06d}.png
+    Path format: {output_dir}/episode_{episode_id:03d}_{camera}_frame_{frame_id:06d}.png
     """
 
     def get_output_path(
@@ -67,7 +67,7 @@ class SharedDirectoryStrategy(OutputStrategy):
         output_dir: Path
     ) -> Path:
         """Generate output path in shared directory."""
-        filename = f"episode_{episode_id:03d}_frame_{frame_id:06d}.png"
+        filename = f"episode_{episode_id:03d}_{camera}_frame_{frame_id:06d}.png"
         return output_dir / filename
 
 

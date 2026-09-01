@@ -464,13 +464,17 @@ class TestOutputStrategyIntegration:
         path3 = strategy.get_output_path(1, "cam_high", 0, output_dir)
         path4 = strategy.get_output_path(0, "cam_high_right", 0, output_dir)
 
-        # Verify format
-        assert path1.name == "episode_000_frame_000000.png"
-        assert path2.name == "episode_000_frame_000001.png"
-        assert path3.name == "episode_001_frame_000000.png"
+        # Verify format includes camera name to prevent collisions
+        assert path1.name == "episode_000_cam_high_frame_000000.png"
+        assert path2.name == "episode_000_cam_high_frame_000001.png"
+        assert path3.name == "episode_001_cam_high_frame_000000.png"
+        assert path4.name == "episode_000_cam_high_right_frame_000000.png"
 
         # In shared mode, all cameras write to same directory
         assert path1.parent == path4.parent
+
+        # But different cameras produce different file names (no collision)
+        assert path1.name != path4.name
 
     def test_separate_output_strategy_generates_correct_paths(self, tmp_path):
         """Test separate output strategy generates paths in correct format."""

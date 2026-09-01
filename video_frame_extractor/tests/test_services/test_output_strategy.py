@@ -76,11 +76,11 @@ class TestSharedDirectoryStrategy:
             output_dir=output_dir
         )
 
-        expected = Path("/data/outputs/episode_001_frame_000100.png")
+        expected = Path("/data/outputs/episode_001_cam_high_frame_000100.png")
         assert result == expected
 
-    def test_get_output_path_different_cameras_same_path(self):
-        """Test that different cameras with same frame ID produce same path."""
+    def test_get_output_path_different_cameras_different_paths(self):
+        """Test that different cameras with same frame ID produce different paths."""
         strategy = SharedDirectoryStrategy()
         output_dir = Path("/data/outputs")
 
@@ -98,8 +98,10 @@ class TestSharedDirectoryStrategy:
             output_dir=output_dir
         )
 
-        # In shared mode, camera doesn't affect the path
-        assert result1 == result2
+        # In shared mode, camera name is included to prevent file collisions
+        assert result1 != result2
+        assert result1 == Path("/data/outputs/episode_002_cam_high_frame_000050.png")
+        assert result2 == Path("/data/outputs/episode_002_cam_left_wrist_frame_000050.png")
 
     def test_get_output_path_large_numbers(self):
         """Test path generation with large episode and frame IDs."""
@@ -113,7 +115,7 @@ class TestSharedDirectoryStrategy:
             output_dir=output_dir
         )
 
-        expected = Path("/data/outputs/episode_999_frame_123456.png")
+        expected = Path("/data/outputs/episode_999_cam_high_right_frame_123456.png")
         assert result == expected
 
 

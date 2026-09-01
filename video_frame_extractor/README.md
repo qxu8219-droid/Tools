@@ -54,9 +54,54 @@ source ../venv/bin/activate  # Linux/Mac
 pip install -r requirements.txt
 ```
 
+## Quick Start (一键启动)
+
+### For Non-Technical Users
+
+**Windows:**
+1. Put upstream data in `data/upstream_output/YYYYMMDD/`
+2. Double-click `run.bat`
+3. Results will be in `data/outputs/run_timestamp/`
+
+**Linux/Mac:**
+```bash
+chmod +x run.sh
+./run.sh
+```
+
+See [USER_GUIDE.md](USER_GUIDE.md) for detailed instructions.
+
+---
+
 ## Usage
 
-### Basic Usage
+### Option 1: Quick Start (Recommended for most users)
+
+Use the one-click script that handles data conversion automatically:
+
+```bash
+# Windows
+run.bat
+
+# Linux/Mac
+./run.sh
+```
+
+### Option 2: Manual Workflow
+
+If you have upstream data format from VLA team:
+
+```bash
+# Step 1: Convert upstream directory structure to standard format
+python scripts/convert_upstream_structure.py data/upstream_output/20260824 data/inputs
+
+# Step 2: Extract frames
+python -m src --input data/inputs --output data/outputs --mode B --workers 4
+```
+
+### Option 3: Direct Processing (for standard format data)
+
+If your data is already in standard format:
 
 ```bash
 # Run with Python module syntax
@@ -104,9 +149,50 @@ python -m src \
   --workers 16
 ```
 
-## Input Directory Structure
+## Data Format Conversion
 
-The input directory must follow this structure:
+### Upstream Data Format (from VLA team)
+
+If you receive data from the VLA team, it typically follows this structure:
+
+```
+upstream_output/
+  YYYYMMDD/
+    robot_id/
+      orientation/
+        status/
+          trial_XX/
+            session_YYYYMMDD_HHMMSS/
+              vla_runs/
+                vla_run_YYYYMMDD_HHMMSS/
+                  videos/
+                    cam_high.mp4
+                    cam_high_right.mp4
+                    cam_left_wrist.mp4
+                    cam_right_wrist.mp4
+```
+
+**Use the conversion script to transform it:**
+
+```bash
+# Copy mode (safe, uses disk space)
+python scripts/convert_upstream_structure.py data/upstream_output/20260824 data/inputs
+
+# Symlink mode (saves disk space, requires permissions)
+python scripts/convert_upstream_structure.py data/upstream_output/20260824 data/inputs --symlink
+```
+
+The script will:
+- Find all complete sessions (with all 4 camera videos)
+- Sort episodes by timestamp
+- Assign sequential episode IDs (0, 1, 2, ...)
+- Convert to standard format
+
+---
+
+## Input Directory Structure (Standard Format)
+
+The tool expects input data in this standard structure:
 
 ```
 inputs/
@@ -288,6 +374,11 @@ The system handles errors gracefully:
 
 ```
 video_frame_extractor/
+  run.bat                    # One-click launcher (Windows)
+  run.sh                     # One-click launcher (Linux/Mac)
+  USER_GUIDE.md              # User guide for non-technical users
+  scripts/
+    convert_upstream_structure.py  # Upstream data converter
   src/
     cli/              # Command-line interface
     config/           # Configuration management
@@ -307,7 +398,10 @@ video_frame_extractor/
   docs/
     DESIGN.md         # Architecture documentation
   logs/               # Log files
-  data/               # Sample data (not in repo)
+  data/
+    upstream_output/  # Upstream data from VLA team (not in repo)
+    inputs/           # Converted standard format (temporary)
+    outputs/          # Final extracted frames
 ```
 
 ### Running Tests
@@ -339,7 +433,55 @@ black src/ tests/
 flake8 src/ tests/
 ```
 
+## Typical Workflow
+
+### For Production Use
+
+```bash
+# 1. Download data from cloud to upstream_output
+# (data downloaded to: data/upstream_output/20260824/)
+
+# 2. Run one-click script
+./run.bat  # Windows
+# or
+./run.sh   # Linux/Mac
+
+# 3. Script will:
+#    - Convert directory structure
+#    - Extract frames
+#    - Ask if you want to clean up temporary files
+#    - Output to: data/outputs/run_TIMESTAMP/
+
+# 4. Upload results to cloud or share with simulation team
+```
+
+### For Development/Debugging
+
+```bash
+# Convert data manually
+python scripts/convert_upstream_structure.py data/upstream_output/20260824 data/inputs
+
+# Extract with custom parameters
+python -m src --input data/inputs --output data/outputs --mode A --workers 8
+
+# Check logs
+cat logs/video_frame_extractor_*.log
+
+# Keep temporary files for debugging (don't clean up)
+```
+
+---
+
 ## Troubleshooting
+
+### Upstream Data Not Found
+
+**Error:** `未找到上游数据` or `No upstream data found`
+
+**Solution:**
+- Ensure data is placed in `data/upstream_output/YYYYMMDD/`
+- Check that the date directory exists
+- Verify the data structure matches the expected format
 
 ### FFmpeg Not Found
 

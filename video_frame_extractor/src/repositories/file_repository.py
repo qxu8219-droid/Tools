@@ -50,12 +50,13 @@ class FileRepository:
 
         return episodes
 
-    def create_output_structure(self, output_dir: Path, mode: OutputMode) -> None:
+    def create_output_structure(self, output_dir: Path, mode: OutputMode, episode_id: int = None) -> None:
         """Create output directory structure based on mode.
 
         Args:
             output_dir: Output directory path
             mode: Output mode (SEPARATE or SHARED)
+            episode_id: Episode ID (optional, used for SEPARATE mode organization)
         """
         # Create main output directory
         output_dir.mkdir(parents=True, exist_ok=True)

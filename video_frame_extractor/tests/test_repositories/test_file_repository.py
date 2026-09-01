@@ -89,7 +89,7 @@ class TestFileRepository:
         """Test creating output structure for Mode A (SEPARATE)."""
         with TemporaryDirectory() as tmpdir:
             output_dir = Path(tmpdir) / "output"
-            repository.create_output_structure(output_dir, OutputMode.SEPARATE)
+            repository.create_output_structure(output_dir, OutputMode.SEPARATE, episode_id=0)
 
             assert output_dir.exists()
             assert (output_dir / "cam_high").exists()
@@ -101,7 +101,7 @@ class TestFileRepository:
         """Test creating output structure for Mode B (SHARED)."""
         with TemporaryDirectory() as tmpdir:
             output_dir = Path(tmpdir) / "output"
-            repository.create_output_structure(output_dir, OutputMode.SHARED)
+            repository.create_output_structure(output_dir, OutputMode.SHARED, episode_id=0)
 
             assert output_dir.exists()
             # Mode B should create a single shared directory
@@ -115,7 +115,7 @@ class TestFileRepository:
             output_dir.mkdir()
 
             # Should not raise error
-            repository.create_output_structure(output_dir, OutputMode.SEPARATE)
+            repository.create_output_structure(output_dir, OutputMode.SEPARATE, episode_id=0)
             assert output_dir.exists()
 
     def test_create_output_structure_uses_camera_names_from_settings(self):
@@ -126,7 +126,7 @@ class TestFileRepository:
 
         with TemporaryDirectory() as tmpdir:
             output_dir = Path(tmpdir) / "output"
-            repository.create_output_structure(output_dir, OutputMode.SEPARATE)
+            repository.create_output_structure(output_dir, OutputMode.SEPARATE, episode_id=1)
 
             assert (output_dir / "cam1").exists()
             assert (output_dir / "cam2").exists()

@@ -49,7 +49,9 @@ class SeparateDirectoryStrategy(OutputStrategy):
     ) -> Path:
         """Generate output path with camera-specific subdirectory."""
         filename = f"episode_{episode_id:03d}_frame_{frame_id:06d}.png"
-        return output_dir / camera / filename
+        # Add observation.images. prefix to camera directory name
+        camera_dir = f"observation.images.{camera}"
+        return output_dir / camera_dir / filename
 
 
 class SharedDirectoryStrategy(OutputStrategy):

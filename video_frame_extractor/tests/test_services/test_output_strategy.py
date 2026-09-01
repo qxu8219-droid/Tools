@@ -27,7 +27,7 @@ class TestSeparateDirectoryStrategy:
             output_dir=output_dir
         )
 
-        expected = Path("/data/outputs/cam_high/episode_001_frame_000100.png")
+        expected = Path("/data/outputs/observation.images.cam_high/episode_001_frame_000100.png")
         assert result == expected
 
     def test_get_output_path_different_camera(self):
@@ -42,7 +42,7 @@ class TestSeparateDirectoryStrategy:
             output_dir=output_dir
         )
 
-        expected = Path("/data/outputs/cam_left_wrist/episode_005_frame_000999.png")
+        expected = Path("/data/outputs/observation.images.cam_left_wrist/episode_005_frame_000999.png")
         assert result == expected
 
     def test_get_output_path_large_numbers(self):
@@ -57,7 +57,7 @@ class TestSeparateDirectoryStrategy:
             output_dir=output_dir
         )
 
-        expected = Path("/data/outputs/cam_right_wrist/episode_999_frame_123456.png")
+        expected = Path("/data/outputs/observation.images.cam_right_wrist/episode_999_frame_123456.png")
         assert result == expected
 
 
@@ -173,5 +173,5 @@ class TestOutputStrategyFactory:
             output_dir=Path("/test")
         )
 
-        expected = Path("/test/cam_high/episode_010_frame_000005.png")
+        expected = Path("/test/observation.images.cam_high/episode_010_frame_000005.png")
         assert result == expected

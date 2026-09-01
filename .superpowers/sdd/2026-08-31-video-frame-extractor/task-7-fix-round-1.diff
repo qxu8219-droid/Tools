@@ -1,0 +1,23 @@
+diff --git a/video_frame_extractor/src/services/image_service.py b/video_frame_extractor/src/services/image_service.py
+index 49b160d..1a6b5f1 100644
+--- a/video_frame_extractor/src/services/image_service.py
++++ b/video_frame_extractor/src/services/image_service.py
+@@ -78,16 +78,15 @@ class ImageService:
+ 
+         # Determine how many images to process
+         num_to_process = min(len(image_files), len(output_paths), max_frames)
+ 
+         # Resize each image
+         resized_count = 0
+         for i in range(num_to_process):
+             try:
+                 self.resize_image(image_files[i], output_paths[i])
+                 resized_count += 1
+-            except Exception as e:
+-                # Log error but continue with next image
+-                # In production, proper logging should be used
++            except Exception:
++                # Skip failed images and continue processing
+                 continue
+ 
+         return resized_count

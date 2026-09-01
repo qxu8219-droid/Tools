@@ -1,0 +1,220 @@
+diff --git a/video_frame_extractor/src/cli/__init__.py b/video_frame_extractor/src/cli/__init__.py
+new file mode 100644
+index 0000000..db51141
+--- /dev/null
++++ b/video_frame_extractor/src/cli/__init__.py
+@@ -0,0 +1,5 @@
++"""CLI module for video frame extractor."""
++
++from .commands import parse_arguments
++
++__all__ = ["parse_arguments"]
+diff --git a/video_frame_extractor/src/cli/commands.py b/video_frame_extractor/src/cli/commands.py
+new file mode 100644
+index 0000000..0c5bebc
+--- /dev/null
++++ b/video_frame_extractor/src/cli/commands.py
+@@ -0,0 +1,72 @@
++"""CLI commands and argument parsing."""
++
++import argparse
++from pathlib import Path
++from typing import List, Optional
++
++
++def parse_arguments(args: Optional[List[str]] = None) -> argparse.Namespace:
++    """
++    Parse command line arguments for video frame extractor.
++
++    Args:
++        args: List of command line arguments. If None, uses sys.argv.
++
++    Returns:
++        argparse.Namespace: Parsed arguments with input, output, mode, and workers.
++
++    Raises:
++        SystemExit: If required arguments are missing or validation fails.
++    """
++    parser = argparse.ArgumentParser(
++        description="Extract frames from video files for robot learning datasets.",
++        formatter_class=argparse.RawDescriptionHelpFormatter,
++        epilog="""
++Examples:
++  # Extract frames with default settings (mode B, 4 workers)
++  python -m src.cli.commands --input data/inputs --output data/outputs
++
++  # Extract frames with separate output mode and 8 workers
++  python -m src.cli.commands --input data/inputs --output data/outputs --mode A --workers 8
++        """
++    )
++
++    # Required arguments
++    parser.add_argument(
++        "--input",
++        type=Path,
++        required=True,
++        help="Input directory containing episode folders with video files"
++    )
++
++    parser.add_argument(
++        "--output",
++        type=Path,
++        required=True,
++        help="Output directory for extracted frames"
++    )
++
++    # Optional arguments
++    parser.add_argument(
++        "--mode",
++        type=str,
++        default="B",
++        choices=["A", "B"],
++        help="Output mode: A (separate directories per camera) or B (shared directory). Default: B"
++    )
++
++    parser.add_argument(
++        "--workers",
++        type=int,
++        default=4,
++        help="Number of parallel workers for processing. Default: 4"
++    )
++
++    # Parse arguments
++    parsed_args = parser.parse_args(args)
++
++    # Validate workers is positive
++    if parsed_args.workers <= 0:
++        parser.error("--workers must be a positive integer (> 0)")
++
++    return parsed_args
+diff --git a/video_frame_extractor/tests/test_cli/__init__.py b/video_frame_extractor/tests/test_cli/__init__.py
+new file mode 100644
+index 0000000..f3462c3
+--- /dev/null
++++ b/video_frame_extractor/tests/test_cli/__init__.py
+@@ -0,0 +1 @@
++"""Tests for CLI module."""
+diff --git a/video_frame_extractor/tests/test_cli/test_commands.py b/video_frame_extractor/tests/test_cli/test_commands.py
+new file mode 100644
+index 0000000..02a63d5
+--- /dev/null
++++ b/video_frame_extractor/tests/test_cli/test_commands.py
+@@ -0,0 +1,118 @@
++"""Tests for CLI command parsing."""
++
++import pytest
++from pathlib import Path
++from src.cli.commands import parse_arguments
++
++
++class TestParseArguments:
++    """Test suite for CLI argument parsing."""
++
++    def test_parse_arguments_with_all_required_args(self):
++        """Test parsing with all required arguments."""
++        args = parse_arguments([
++            "--input", "/path/to/input",
++            "--output", "/path/to/output"
++        ])
++
++        assert args.input == Path("/path/to/input")
++        assert args.output == Path("/path/to/output")
++
++    def test_parse_arguments_with_mode_flag(self):
++        """Test parsing with mode flag."""
++        args = parse_arguments([
++            "--input", "/path/to/input",
++            "--output", "/path/to/output",
++            "--mode", "A"
++        ])
++
++        assert args.mode == "A"
++
++    def test_parse_arguments_with_workers_flag(self):
++        """Test parsing with workers flag."""
++        args = parse_arguments([
++            "--input", "/path/to/input",
++            "--output", "/path/to/output",
++            "--workers", "8"
++        ])
++
++        assert args.workers == 8
++
++    def test_parse_arguments_with_all_flags(self):
++        """Test parsing with all flags."""
++        args = parse_arguments([
++            "--input", "/path/to/input",
++            "--output", "/path/to/output",
++            "--mode", "B",
++            "--workers", "6"
++        ])
++
++        assert args.input == Path("/path/to/input")
++        assert args.output == Path("/path/to/output")
++        assert args.mode == "B"
++        assert args.workers == 6
++
++    def test_parse_arguments_default_mode(self):
++        """Test that mode defaults to B."""
++        args = parse_arguments([
++            "--input", "/path/to/input",
++            "--output", "/path/to/output"
++        ])
++
++        assert args.mode == "B"
++
++    def test_parse_arguments_default_workers(self):
++        """Test that workers defaults to 4."""
++        args = parse_arguments([
++            "--input", "/path/to/input",
++            "--output", "/path/to/output"
++        ])
++
++        assert args.workers == 4
++
++    def test_parse_arguments_missing_input_raises_error(self):
++        """Test that missing input raises SystemExit."""
++        with pytest.raises(SystemExit):
++            parse_arguments(["--output", "/path/to/output"])
++
++    def test_parse_arguments_missing_output_raises_error(self):
++        """Test that missing output raises SystemExit."""
++        with pytest.raises(SystemExit):
++            parse_arguments(["--input", "/path/to/input"])
++
++    def test_parse_arguments_invalid_mode_raises_error(self):
++        """Test that invalid mode raises SystemExit."""
++        with pytest.raises(SystemExit):
++            parse_arguments([
++                "--input", "/path/to/input",
++                "--output", "/path/to/output",
++                "--mode", "C"
++            ])
++
++    def test_parse_arguments_negative_workers_raises_error(self):
++        """Test that negative workers raises SystemExit."""
++        with pytest.raises(SystemExit):
++            parse_arguments([
++                "--input", "/path/to/input",
++                "--output", "/path/to/output",
++                "--workers", "-1"
++            ])
++
++    def test_parse_arguments_zero_workers_raises_error(self):
++        """Test that zero workers raises SystemExit."""
++        with pytest.raises(SystemExit):
++            parse_arguments([
++                "--input", "/path/to/input",
++                "--output", "/path/to/output",
++                "--workers", "0"
++            ])
++
++    def test_parse_arguments_with_relative_paths(self):
++        """Test parsing with relative paths."""
++        args = parse_arguments([
++            "--input", "input_dir",
++            "--output", "output_dir"
++        ])
++
++        assert args.input == Path("input_dir")
++        assert args.output == Path("output_dir")

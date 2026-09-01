@@ -1,0 +1,553 @@
+diff --git a/video_frame_extractor/src/services/orchestrator.py b/video_frame_extractor/src/services/orchestrator.py
+new file mode 100644
+index 0000000..203824f
+--- /dev/null
++++ b/video_frame_extractor/src/services/orchestrator.py
+@@ -0,0 +1,225 @@
++"""Orchestration service for coordinating the video frame extraction pipeline."""
++
++import tempfile
++import time
++from pathlib import Path
++from typing import List, Union
++
++from src.core.models import OutputMode, ProcessingResult
++from src.repositories.file_repository import FileRepository
++from src.services.episode_service import EpisodeService
++from src.services.image_service import ImageService
++from src.services.output_strategy import OutputStrategy
++from src.services.video_service import VideoService
++
++
++class Orchestrator:
++    """Main orchestration service for the frame extraction pipeline."""
++
++    def __init__(
++        self,
++        episode_service: EpisodeService,
++        video_service: VideoService,
++        image_service: ImageService,
++        file_repository: FileRepository,
++        output_strategy: OutputStrategy
++    ):
++        """Initialize Orchestrator.
++
++        Args:
++            episode_service: Service for episode discovery and management
++            video_service: Service for video analysis and frame extraction
++            image_service: Service for image resizing
++            file_repository: Repository for filesystem operations
++            output_strategy: Strategy for output path generation
++        """
++        self.episode_service = episode_service
++        self.video_service = video_service
++        self.image_service = image_service
++        self.file_repository = file_repository
++        self.output_strategy = output_strategy
++
++    def process_episodes(
++        self,
++        input_dir: Path,
++        output_dir: Path,
++        mode: Union[str, OutputMode]
++    ) -> List[ProcessingResult]:
++        """Process all episodes in the input directory.
++
++        Coordinates the full extraction pipeline:
++        1. Discover episodes from input directory
++        2. For each episode:
++           a. Analyze video metadata
++           b. Validate frame counts
++           c. Extract frames from all cameras
++           d. Resize and save frames to output directory
++        3. Return processing results for all episodes
++
++        Args:
++            input_dir: Directory containing episode folders
++            output_dir: Directory where processed frames should be saved
++            mode: Output mode (OutputMode enum or string 'A'/'B')
++
++        Returns:
++            List of ProcessingResult objects, one per episode
++        """
++        # Convert string mode to OutputMode if needed
++        if isinstance(mode, str):
++            if mode == "A":
++                mode = OutputMode.SEPARATE
++            elif mode == "B":
++                mode = OutputMode.SHARED
++            else:
++                raise ValueError(f"Invalid output mode: {mode}")
++
++        # Discover all episodes
++        episodes = self.episode_service.discover_episodes(input_dir)
++
++        # Process each episode
++        results = []
++        for episode in episodes:
++            result = self._process_single_episode(episode, output_dir, mode)
++            results.append(result)
++
++        return results
++
++    def _process_single_episode(
++        self,
++        episode,
++        output_dir: Path,
++        mode: OutputMode
++    ) -> ProcessingResult:
++        """Process a single episode.
++
++        Args:
++            episode: EpisodeMetadata for the episode to process
++            output_dir: Output directory for processed frames
++            mode: Output mode
++
++        Returns:
++            ProcessingResult for this episode
++        """
++        start_time = time.time()
++        warnings = []
++        errors = []
++        total_frames_extracted = 0
++
++        try:
++            # Step 1: Analyze video metadata
++            video_infos = self.video_service.analyze_cameras(episode.cameras)
++            episode.video_infos = video_infos
++
++            # Step 2: Validate frame counts
++            validation_result = self.video_service.validate_frame_counts(video_infos)
++
++            # Add validation warnings
++            warnings.extend(validation_result.warnings)
++
++            # If validation fails, return error result
++            if not validation_result.is_valid:
++                errors.extend(validation_result.errors)
++                return ProcessingResult(
++                    episode_id=episode.episode_id,
++                    success=False,
++                    frames_extracted=0,
++                    warnings=warnings,
++                    errors=[f"Video validation failed: {'; '.join(validation_result.errors)}"],
++                    processing_time=time.time() - start_time
++                )
++
++            # Step 3: Create output directory structure
++            self.file_repository.create_output_structure(
++                output_dir,
++                mode,
++                episode.episode_id
++            )
++
++            # Step 4: Extract and process frames for each camera
++            camera_dict = episode.cameras.to_dict()
++            for camera_name, video_path in camera_dict.items():
++                try:
++                    frames_count = self._process_camera(
++                        episode.episode_id,
++                        camera_name,
++                        video_path,
++                        output_dir,
++                        validation_result.min_frame_count
++                    )
++                    total_frames_extracted += frames_count
++                except Exception as e:
++                    error_msg = f"Failed to process camera {camera_name}: {str(e)}"
++                    errors.append(error_msg)
++
++            # Determine success
++            success = len(errors) == 0 and total_frames_extracted > 0
++
++            return ProcessingResult(
++                episode_id=episode.episode_id,
++                success=success,
++                frames_extracted=total_frames_extracted,
++                warnings=warnings,
++                errors=errors,
++                processing_time=time.time() - start_time
++            )
++
++        except Exception as e:
++            # Handle unexpected errors
++            return ProcessingResult(
++                episode_id=episode.episode_id,
++                success=False,
++                frames_extracted=0,
++                warnings=warnings,
++                errors=[f"Unexpected error: {str(e)}"],
++                processing_time=time.time() - start_time
++            )
++
++    def _process_camera(
++        self,
++        episode_id: int,
++        camera_name: str,
++        video_path: Path,
++        output_dir: Path,
++        max_frames: int
++    ) -> int:
++        """Process a single camera video.
++
++        Args:
++            episode_id: Episode identifier
++            camera_name: Camera name
++            video_path: Path to the video file
++            output_dir: Base output directory
++            max_frames: Maximum number of frames to process
++
++        Returns:
++            Number of frames successfully processed
++        """
++        # Create temporary directory for extracted frames
++        with tempfile.TemporaryDirectory() as temp_dir:
++            temp_path = Path(temp_dir)
++
++            # Step 1: Extract all frames to temporary directory
++            frames_extracted = self.video_service.extract_all_frames(
++                video_path,
++                temp_path
++            )
++
++            # Step 2: Generate output paths for resized frames
++            output_paths = []
++            for frame_id in range(min(frames_extracted, max_frames)):
++                output_path = self.output_strategy.get_output_path(
++                    episode_id,
++                    camera_name,
++                    frame_id,
++                    output_dir
++                )
++                output_paths.append(output_path)
++
++            # Step 3: Batch resize frames
++            resized_count = self.image_service.batch_resize(
++                temp_path,
++                output_paths,
++                max_frames
++            )
++
++            return resized_count
+diff --git a/video_frame_extractor/tests/test_services/test_orchestrator.py b/video_frame_extractor/tests/test_services/test_orchestrator.py
+new file mode 100644
+index 0000000..1a2e1d2
+--- /dev/null
++++ b/video_frame_extractor/tests/test_services/test_orchestrator.py
+@@ -0,0 +1,316 @@
++"""Tests for orchestrator service."""
++
++import tempfile
++from pathlib import Path
++from unittest.mock import Mock, MagicMock, patch
++import pytest
++
++from src.services.orchestrator import Orchestrator
++from src.core.models import (
++    EpisodeMetadata,
++    CameraSet,
++    VideoInfo,
++    ValidationResult,
++    ProcessingResult,
++    OutputMode
++)
++from datetime import datetime
++
++
++@pytest.fixture
++def mock_episode_service():
++    """Create mock EpisodeService."""
++    service = Mock()
++    return service
++
++
++@pytest.fixture
++def mock_video_service():
++    """Create mock VideoService."""
++    service = Mock()
++    return service
++
++
++@pytest.fixture
++def mock_image_service():
++    """Create mock ImageService."""
++    service = Mock()
++    return service
++
++
++@pytest.fixture
++def mock_file_repository():
++    """Create mock FileRepository."""
++    repo = Mock()
++    return repo
++
++
++@pytest.fixture
++def mock_output_strategy():
++    """Create mock OutputStrategy."""
++    strategy = Mock()
++    return strategy
++
++
++@pytest.fixture
++def orchestrator(
++    mock_episode_service,
++    mock_video_service,
++    mock_image_service,
++    mock_file_repository,
++    mock_output_strategy
++):
++    """Create Orchestrator instance with mocked dependencies."""
++    return Orchestrator(
++        episode_service=mock_episode_service,
++        video_service=mock_video_service,
++        image_service=mock_image_service,
++        file_repository=mock_file_repository,
++        output_strategy=mock_output_strategy
++    )
++
++
++def test_orchestrator_initialization(orchestrator):
++    """Test that Orchestrator initializes correctly."""
++    assert orchestrator.episode_service is not None
++    assert orchestrator.video_service is not None
++    assert orchestrator.image_service is not None
++    assert orchestrator.file_repository is not None
++    assert orchestrator.output_strategy is not None
++
++
++def test_process_episodes_empty_directory(orchestrator, mock_episode_service):
++    """Test processing when no episodes are found."""
++    mock_episode_service.discover_episodes.return_value = []
++
++    with tempfile.TemporaryDirectory() as temp_dir:
++        input_dir = Path(temp_dir) / "inputs"
++        output_dir = Path(temp_dir) / "outputs"
++        input_dir.mkdir()
++        output_dir.mkdir()
++
++        results = orchestrator.process_episodes(input_dir, output_dir, OutputMode.SEPARATE)
++
++        assert isinstance(results, list)
++        assert len(results) == 0
++        mock_episode_service.discover_episodes.assert_called_once_with(input_dir)
++
++
++def test_process_episodes_single_episode_success(
++    orchestrator,
++    mock_episode_service,
++    mock_video_service,
++    mock_image_service,
++    mock_file_repository,
++    mock_output_strategy
++):
++    """Test successful processing of a single episode."""
++    # Setup mock episode
++    camera_set = CameraSet(
++        cam_high=Path("/fake/cam_high.mp4"),
++        cam_high_right=Path("/fake/cam_high_right.mp4"),
++        cam_left_wrist=Path("/fake/cam_left_wrist.mp4"),
++        cam_right_wrist=Path("/fake/cam_right_wrist.mp4")
++    )
++    episode = EpisodeMetadata(
++        episode_id=0,
++        original_path=Path("/fake/episode_0"),
++        session_timestamp=datetime(2024, 1, 1, 10, 0, 0),
++        cameras=camera_set,
++        video_infos=None
++    )
++    mock_episode_service.discover_episodes.return_value = [episode]
++
++    # Setup mock video info
++    video_infos = {
++        "cam_high": VideoInfo(Path("/fake/cam_high.mp4"), 1920, 1080, 30.0, 100, 3.33),
++        "cam_high_right": VideoInfo(Path("/fake/cam_high_right.mp4"), 1920, 1080, 30.0, 100, 3.33),
++        "cam_left_wrist": VideoInfo(Path("/fake/cam_left_wrist.mp4"), 1920, 1080, 30.0, 100, 3.33),
++        "cam_right_wrist": VideoInfo(Path("/fake/cam_right_wrist.mp4"), 1920, 1080, 30.0, 100, 3.33),
++    }
++    mock_video_service.analyze_cameras.return_value = video_infos
++
++    # Setup validation result
++    validation_result = ValidationResult(is_valid=True, min_frame_count=100)
++    mock_video_service.validate_frame_counts.return_value = validation_result
++
++    # Setup frame extraction
++    mock_video_service.extract_all_frames.return_value = 100
++
++    # Setup image resizing
++    mock_image_service.batch_resize.return_value = 100
++
++    # Setup output paths
++    def get_output_path_side_effect(episode_id, camera, frame_id, output_dir):
++        return output_dir / camera / f"episode_{episode_id:03d}_frame_{frame_id:06d}.png"
++
++    mock_output_strategy.get_output_path.side_effect = get_output_path_side_effect
++
++    with tempfile.TemporaryDirectory() as temp_dir:
++        input_dir = Path(temp_dir) / "inputs"
++        output_dir = Path(temp_dir) / "outputs"
++        input_dir.mkdir()
++        output_dir.mkdir()
++
++        results = orchestrator.process_episodes(input_dir, output_dir, OutputMode.SEPARATE)
++
++        assert len(results) == 1
++        result = results[0]
++        assert isinstance(result, ProcessingResult)
++        assert result.episode_id == 0
++        assert result.success is True
++        assert result.frames_extracted == 400  # 4 cameras * 100 frames
++        assert len(result.errors) == 0
++
++
++def test_process_episodes_validation_failure(
++    orchestrator,
++    mock_episode_service,
++    mock_video_service
++):
++    """Test processing when video validation fails."""
++    # Setup mock episode
++    camera_set = CameraSet(
++        cam_high=Path("/fake/cam_high.mp4"),
++        cam_high_right=Path("/fake/cam_high_right.mp4"),
++        cam_left_wrist=Path("/fake/cam_left_wrist.mp4"),
++        cam_right_wrist=Path("/fake/cam_right_wrist.mp4")
++    )
++    episode = EpisodeMetadata(
++        episode_id=0,
++        original_path=Path("/fake/episode_0"),
++        session_timestamp=datetime(2024, 1, 1, 10, 0, 0),
++        cameras=camera_set,
++        video_infos=None
++    )
++    mock_episode_service.discover_episodes.return_value = [episode]
++
++    # Setup mock video info
++    video_infos = {
++        "cam_high": VideoInfo(Path("/fake/cam_high.mp4"), 1920, 1080, 30.0, 100, 3.33),
++        "cam_high_right": VideoInfo(Path("/fake/cam_high_right.mp4"), 1920, 1080, 30.0, 50, 1.67),
++    }
++    mock_video_service.analyze_cameras.return_value = video_infos
++
++    # Setup validation failure
++    validation_result = ValidationResult(
++        is_valid=False,
++        min_frame_count=50,
++        errors=["Frame count mismatch too large"]
++    )
++    mock_video_service.validate_frame_counts.return_value = validation_result
++
++    with tempfile.TemporaryDirectory() as temp_dir:
++        input_dir = Path(temp_dir) / "inputs"
++        output_dir = Path(temp_dir) / "outputs"
++        input_dir.mkdir()
++        output_dir.mkdir()
++
++        results = orchestrator.process_episodes(input_dir, output_dir, OutputMode.SHARED)
++
++        assert len(results) == 1
++        result = results[0]
++        assert result.success is False
++        assert result.frames_extracted == 0
++        assert len(result.errors) > 0
++        assert "validation failed" in result.errors[0].lower()
++
++
++def test_process_episodes_multiple_episodes(
++    orchestrator,
++    mock_episode_service,
++    mock_video_service,
++    mock_image_service,
++    mock_file_repository,
++    mock_output_strategy
++):
++    """Test processing multiple episodes."""
++    # Setup mock episodes
++    episodes = []
++    for i in range(3):
++        camera_set = CameraSet(
++            cam_high=Path(f"/fake/ep{i}/cam_high.mp4"),
++            cam_high_right=Path(f"/fake/ep{i}/cam_high_right.mp4"),
++            cam_left_wrist=Path(f"/fake/ep{i}/cam_left_wrist.mp4"),
++            cam_right_wrist=Path(f"/fake/ep{i}/cam_right_wrist.mp4")
++        )
++        episode = EpisodeMetadata(
++            episode_id=i,
++            original_path=Path(f"/fake/episode_{i}"),
++            session_timestamp=datetime(2024, 1, i + 1, 10, 0, 0),
++            cameras=camera_set,
++            video_infos=None
++        )
++        episodes.append(episode)
++
++    mock_episode_service.discover_episodes.return_value = episodes
++
++    # Setup mock video info
++    video_infos = {
++        "cam_high": VideoInfo(Path("/fake/cam_high.mp4"), 1920, 1080, 30.0, 100, 3.33),
++        "cam_high_right": VideoInfo(Path("/fake/cam_high_right.mp4"), 1920, 1080, 30.0, 100, 3.33),
++        "cam_left_wrist": VideoInfo(Path("/fake/cam_left_wrist.mp4"), 1920, 1080, 30.0, 100, 3.33),
++        "cam_right_wrist": VideoInfo(Path("/fake/cam_right_wrist.mp4"), 1920, 1080, 30.0, 100, 3.33),
++    }
++    mock_video_service.analyze_cameras.return_value = video_infos
++
++    # Setup validation result
++    validation_result = ValidationResult(is_valid=True, min_frame_count=100)
++    mock_video_service.validate_frame_counts.return_value = validation_result
++
++    # Setup frame extraction and resizing
++    mock_video_service.extract_all_frames.return_value = 100
++    mock_image_service.batch_resize.return_value = 100
++
++    with tempfile.TemporaryDirectory() as temp_dir:
++        input_dir = Path(temp_dir) / "inputs"
++        output_dir = Path(temp_dir) / "outputs"
++        input_dir.mkdir()
++        output_dir.mkdir()
++
++        results = orchestrator.process_episodes(input_dir, output_dir, OutputMode.SHARED)
++
++        assert len(results) == 3
++        for i, result in enumerate(results):
++            assert result.episode_id == i
++            assert result.success is True
++
++
++def test_process_episodes_handles_exception(
++    orchestrator,
++    mock_episode_service,
++    mock_video_service
++):
++    """Test that exceptions during processing are handled gracefully."""
++    # Setup mock episode
++    camera_set = CameraSet(
++        cam_high=Path("/fake/cam_high.mp4"),
++        cam_high_right=Path("/fake/cam_high_right.mp4"),
++        cam_left_wrist=Path("/fake/cam_left_wrist.mp4"),
++        cam_right_wrist=Path("/fake/cam_right_wrist.mp4")
++    )
++    episode = EpisodeMetadata(
++        episode_id=0,
++        original_path=Path("/fake/episode_0"),
++        session_timestamp=datetime(2024, 1, 1, 10, 0, 0),
++        cameras=camera_set,
++        video_infos=None
++    )
++    mock_episode_service.discover_episodes.return_value = [episode]
++
++    # Make analyze_cameras raise an exception
++    mock_video_service.analyze_cameras.side_effect = Exception("FFmpeg error")
++
++    with tempfile.TemporaryDirectory() as temp_dir:
++        input_dir = Path(temp_dir) / "inputs"
++        output_dir = Path(temp_dir) / "outputs"
++        input_dir.mkdir()
++        output_dir.mkdir()
++
++        results = orchestrator.process_episodes(input_dir, output_dir, OutputMode.SEPARATE)
++
++        assert len(results) == 1
++        result = results[0]
++        assert result.success is False
++        assert result.frames_extracted == 0
++        assert len(result.errors) > 0

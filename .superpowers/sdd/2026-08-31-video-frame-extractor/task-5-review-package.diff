@@ -1,0 +1,427 @@
+diff --git a/video_frame_extractor/src/services/__init__.py b/video_frame_extractor/src/services/__init__.py
+new file mode 100644
+index 0000000..348dc45
+--- /dev/null
++++ b/video_frame_extractor/src/services/__init__.py
+@@ -0,0 +1,5 @@
++"""Services package for business logic."""
++
++from src.services.episode_service import EpisodeService
++
++__all__ = ["EpisodeService"]
+diff --git a/video_frame_extractor/src/services/episode_service.py b/video_frame_extractor/src/services/episode_service.py
+new file mode 100644
+index 0000000..8b071eb
+--- /dev/null
++++ b/video_frame_extractor/src/services/episode_service.py
+@@ -0,0 +1,159 @@
++"""Episode discovery and management service."""
++
++from datetime import datetime
++from pathlib import Path
++from typing import List, Optional
++
++from src.core.models import CameraSet, EpisodeMetadata
++from src.repositories.file_repository import FileRepository
++
++
++class EpisodeService:
++    """Service for discovering and managing episodes."""
++
++    def __init__(self, file_repo: FileRepository, camera_names: List[str]):
++        """Initialize EpisodeService.
++
++        Args:
++            file_repo: FileRepository instance for filesystem operations
++            camera_names: List of camera names to look for
++        """
++        self.file_repo = file_repo
++        self.camera_names = camera_names
++
++    def discover_episodes(self, input_dir: Path) -> List[EpisodeMetadata]:
++        """Discover and parse episodes from input directory.
++
++        Scans for episode directories, extracts session timestamps,
++        filters incomplete episodes, sorts by timestamp, and reassigns
++        sequential IDs starting from 0.
++
++        Args:
++            input_dir: Directory containing episode folders
++
++        Returns:
++            List of EpisodeMetadata sorted by session timestamp
++
++        Raises:
++            FileNotFoundError: If input_dir does not exist
++        """
++        # Scan for episode directories
++        episode_dirs = self.file_repo.scan_episodes(input_dir)
++
++        # Parse each episode
++        parsed_episodes = []
++        for episode_dir in episode_dirs:
++            metadata = self._parse_episode(episode_dir)
++            if metadata is not None:
++                parsed_episodes.append(metadata)
++
++        # Filter out incomplete episodes (missing camera files)
++        complete_episodes = [
++            ep for ep in parsed_episodes
++            if ep.cameras.is_complete()
++        ]
++
++        # Sort by session timestamp
++        complete_episodes.sort(key=lambda ep: ep.session_timestamp)
++
++        # Reassign sequential IDs starting from 0
++        for idx, episode in enumerate(complete_episodes):
++            episode.episode_id = idx
++
++        return complete_episodes
++
++    def _parse_episode(self, episode_dir: Path) -> Optional[EpisodeMetadata]:
++        """Parse episode directory to extract metadata.
++
++        Args:
++            episode_dir: Path to episode directory
++
++        Returns:
++            EpisodeMetadata if parsing successful, None otherwise
++        """
++        # Extract episode ID from directory name (episode_XXX)
++        try:
++            episode_id = int(episode_dir.name.split("_")[1])
++        except (IndexError, ValueError):
++            return None
++
++        # Find session directory (session_YYYYMMDD_HHMMSS)
++        session_dirs = [
++            d for d in episode_dir.iterdir()
++            if d.is_dir() and d.name.startswith("session_")
++        ]
++
++        if not session_dirs:
++            return None
++
++        # Use the first session directory found
++        session_dir = session_dirs[0]
++
++        # Parse session timestamp
++        session_timestamp = self._parse_session_timestamp(session_dir.name)
++        if session_timestamp is None:
++            return None
++
++        # Build camera set
++        cameras = self._build_camera_set(session_dir)
++
++        # Create and return metadata
++        metadata = EpisodeMetadata(
++            episode_id=episode_id,
++            original_path=episode_dir,
++            session_timestamp=session_timestamp,
++            cameras=cameras,
++            video_infos=None  # Will be populated later by video validation
++        )
++
++        return metadata
++
++    def _parse_session_timestamp(self, session_name: str) -> Optional[datetime]:
++        """Parse session timestamp from directory name.
++
++        Args:
++            session_name: Session directory name (session_YYYYMMDD_HHMMSS)
++
++        Returns:
++            datetime object if parsing successful, None otherwise
++        """
++        try:
++            # Expected format: session_YYYYMMDD_HHMMSS
++            parts = session_name.split("_")
++            if len(parts) != 3 or parts[0] != "session":
++                return None
++
++            date_str = parts[1]  # YYYYMMDD
++            time_str = parts[2]  # HHMMSS
++
++            if len(date_str) != 8 or len(time_str) != 6:
++                return None
++
++            year = int(date_str[0:4])
++            month = int(date_str[4:6])
++            day = int(date_str[6:8])
++
++            hour = int(time_str[0:2])
++            minute = int(time_str[2:4])
++            second = int(time_str[4:6])
++
++            return datetime(year, month, day, hour, minute, second)
++
++        except (ValueError, IndexError):
++            return None
++
++    def _build_camera_set(self, session_dir: Path) -> CameraSet:
++        """Build CameraSet from session directory.
++
++        Args:
++            session_dir: Path to session directory
++
++        Returns:
++            CameraSet with paths to camera video files
++        """
++        return CameraSet(
++            cam_high=session_dir / "cam_high.mp4",
++            cam_high_right=session_dir / "cam_high_right.mp4",
++            cam_left_wrist=session_dir / "cam_left_wrist.mp4",
++            cam_right_wrist=session_dir / "cam_right_wrist.mp4",
++        )
+diff --git a/video_frame_extractor/tests/test_services/__init__.py b/video_frame_extractor/tests/test_services/__init__.py
+new file mode 100644
+index 0000000..44b4876
+--- /dev/null
++++ b/video_frame_extractor/tests/test_services/__init__.py
+@@ -0,0 +1 @@
++"""Tests for services package."""
+diff --git a/video_frame_extractor/tests/test_services/test_episode_service.py b/video_frame_extractor/tests/test_services/test_episode_service.py
+new file mode 100644
+index 0000000..a1561e9
+--- /dev/null
++++ b/video_frame_extractor/tests/test_services/test_episode_service.py
+@@ -0,0 +1,238 @@
++"""Tests for EpisodeService."""
++
++import pytest
++from datetime import datetime
++from pathlib import Path
++from tempfile import TemporaryDirectory
++
++from src.config.settings import Settings
++from src.core.models import CameraSet, EpisodeMetadata
++from src.repositories.file_repository import FileRepository
++from src.services.episode_service import EpisodeService
++
++
++class TestEpisodeService:
++    """Test suite for EpisodeService."""
++
++    @pytest.fixture
++    def settings(self):
++        """Create test settings."""
++        return Settings()
++
++    @pytest.fixture
++    def file_repo(self, settings):
++        """Create FileRepository instance."""
++        return FileRepository(settings)
++
++    @pytest.fixture
++    def camera_names(self):
++        """Return standard camera names."""
++        return ["cam_high", "cam_high_right", "cam_left_wrist", "cam_right_wrist"]
++
++    @pytest.fixture
++    def service(self, file_repo, camera_names):
++        """Create EpisodeService instance."""
++        return EpisodeService(file_repo, camera_names)
++
++    @pytest.fixture
++    def temp_episode_with_videos(self):
++        """Create temporary episode structure with video files."""
++        with TemporaryDirectory() as tmpdir:
++            root = Path(tmpdir)
++
++            # Create episode with session timestamp
++            ep0 = root / "episode_0" / "session_20260830_120000"
++            ep0.mkdir(parents=True)
++
++            # Create all camera video files
++            (ep0 / "cam_high.mp4").touch()
++            (ep0 / "cam_high_right.mp4").touch()
++            (ep0 / "cam_left_wrist.mp4").touch()
++            (ep0 / "cam_right_wrist.mp4").touch()
++
++            yield root
++
++    @pytest.fixture
++    def temp_multiple_episodes(self):
++        """Create multiple episodes with different timestamps."""
++        with TemporaryDirectory() as tmpdir:
++            root = Path(tmpdir)
++
++            # Episode 0 - later timestamp
++            ep0 = root / "episode_0" / "session_20260830_150000"
++            ep0.mkdir(parents=True)
++            (ep0 / "cam_high.mp4").touch()
++            (ep0 / "cam_high_right.mp4").touch()
++            (ep0 / "cam_left_wrist.mp4").touch()
++            (ep0 / "cam_right_wrist.mp4").touch()
++
++            # Episode 1 - earlier timestamp
++            ep1 = root / "episode_1" / "session_20260830_100000"
++            ep1.mkdir(parents=True)
++            (ep1 / "cam_high.mp4").touch()
++            (ep1 / "cam_high_right.mp4").touch()
++            (ep1 / "cam_left_wrist.mp4").touch()
++            (ep1 / "cam_right_wrist.mp4").touch()
++
++            # Episode 2 - middle timestamp
++            ep2 = root / "episode_2" / "session_20260830_120000"
++            ep2.mkdir(parents=True)
++            (ep2 / "cam_high.mp4").touch()
++            (ep2 / "cam_high_right.mp4").touch()
++            (ep2 / "cam_left_wrist.mp4").touch()
++            (ep2 / "cam_right_wrist.mp4").touch()
++
++            yield root
++
++    @pytest.fixture
++    def temp_incomplete_episodes(self):
++        """Create episodes with missing video files."""
++        with TemporaryDirectory() as tmpdir:
++            root = Path(tmpdir)
++
++            # Complete episode
++            ep0 = root / "episode_0" / "session_20260830_120000"
++            ep0.mkdir(parents=True)
++            (ep0 / "cam_high.mp4").touch()
++            (ep0 / "cam_high_right.mp4").touch()
++            (ep0 / "cam_left_wrist.mp4").touch()
++            (ep0 / "cam_right_wrist.mp4").touch()
++
++            # Incomplete episode (missing cam_right_wrist)
++            ep1 = root / "episode_1" / "session_20260830_150000"
++            ep1.mkdir(parents=True)
++            (ep1 / "cam_high.mp4").touch()
++            (ep1 / "cam_high_right.mp4").touch()
++            (ep1 / "cam_left_wrist.mp4").touch()
++
++            # Complete episode
++            ep2 = root / "episode_2" / "session_20260830_180000"
++            ep2.mkdir(parents=True)
++            (ep2 / "cam_high.mp4").touch()
++            (ep2 / "cam_high_right.mp4").touch()
++            (ep2 / "cam_left_wrist.mp4").touch()
++            (ep2 / "cam_right_wrist.mp4").touch()
++
++            yield root
++
++    def test_init(self, file_repo, camera_names):
++        """Test EpisodeService initialization."""
++        service = EpisodeService(file_repo, camera_names)
++        assert service.file_repo == file_repo
++        assert service.camera_names == camera_names
++
++    def test_discover_episodes_empty_directory(self, service):
++        """Test discovering episodes in empty directory."""
++        with TemporaryDirectory() as tmpdir:
++            episodes = service.discover_episodes(Path(tmpdir))
++            assert episodes == []
++
++    def test_discover_episodes_single_episode(self, service, temp_episode_with_videos):
++        """Test discovering a single episode."""
++        episodes = service.discover_episodes(temp_episode_with_videos)
++
++        assert len(episodes) == 1
++        assert episodes[0].episode_id == 0
++        assert episodes[0].session_timestamp == datetime(2026, 8, 30, 12, 0, 0)
++        assert episodes[0].cameras.cam_high.name == "cam_high.mp4"
++        assert episodes[0].cameras.is_complete()
++
++    def test_discover_episodes_sorts_by_timestamp(self, service, temp_multiple_episodes):
++        """Test that episodes are sorted by session timestamp."""
++        episodes = service.discover_episodes(temp_multiple_episodes)
++
++        assert len(episodes) == 3
++        # Should be sorted by timestamp, so episode IDs reassigned as 0, 1, 2
++        assert episodes[0].episode_id == 0
++        assert episodes[0].session_timestamp == datetime(2026, 8, 30, 10, 0, 0)
++
++        assert episodes[1].episode_id == 1
++        assert episodes[1].session_timestamp == datetime(2026, 8, 30, 12, 0, 0)
++
++        assert episodes[2].episode_id == 2
++        assert episodes[2].session_timestamp == datetime(2026, 8, 30, 15, 0, 0)
++
++    def test_discover_episodes_filters_incomplete(self, service, temp_incomplete_episodes):
++        """Test that incomplete episodes are filtered out."""
++        episodes = service.discover_episodes(temp_incomplete_episodes)
++
++        # Should only have 2 complete episodes
++        assert len(episodes) == 2
++        assert episodes[0].episode_id == 0
++        assert episodes[1].episode_id == 1
++
++    def test_discover_episodes_reassigns_sequential_ids(self, service, temp_incomplete_episodes):
++        """Test that episode IDs are reassigned sequentially starting from 0."""
++        episodes = service.discover_episodes(temp_incomplete_episodes)
++
++        # Original episode_0 and episode_2 should become 0 and 1
++        assert episodes[0].episode_id == 0
++        assert episodes[1].episode_id == 1
++
++    def test_parse_episode_valid(self, service, temp_episode_with_videos):
++        """Test parsing a valid episode."""
++        episode_dir = temp_episode_with_videos / "episode_0"
++        metadata = service._parse_episode(episode_dir)
++
++        assert metadata is not None
++        assert metadata.session_timestamp == datetime(2026, 8, 30, 12, 0, 0)
++        assert metadata.original_path == episode_dir
++        assert metadata.cameras.is_complete()
++
++    def test_parse_episode_no_session_directory(self, service):
++        """Test parsing episode without session directory returns None."""
++        with TemporaryDirectory() as tmpdir:
++            episode_dir = Path(tmpdir) / "episode_0"
++            episode_dir.mkdir()
++
++            metadata = service._parse_episode(episode_dir)
++            assert metadata is None
++
++    def test_parse_episode_invalid_session_format(self, service):
++        """Test parsing episode with invalid session format returns None."""
++        with TemporaryDirectory() as tmpdir:
++            episode_dir = Path(tmpdir) / "episode_0"
++            session_dir = episode_dir / "invalid_format"
++            session_dir.mkdir(parents=True)
++
++            metadata = service._parse_episode(episode_dir)
++            assert metadata is None
++
++    def test_parse_episode_missing_camera_files(self, service):
++        """Test parsing episode with missing camera files."""
++        with TemporaryDirectory() as tmpdir:
++            episode_dir = Path(tmpdir) / "episode_0"
++            session_dir = episode_dir / "session_20260830_120000"
++            session_dir.mkdir(parents=True)
++
++            # Only create some camera files
++            (session_dir / "cam_high.mp4").touch()
++            (session_dir / "cam_high_right.mp4").touch()
++
++            metadata = service._parse_episode(episode_dir)
++
++            # Should still return metadata but cameras.is_complete() will be False
++            assert metadata is not None
++            assert not metadata.cameras.is_complete()
++
++    def test_parse_episode_extracts_episode_number(self, service, temp_episode_with_videos):
++        """Test that parse_episode extracts episode number from directory name."""
++        with TemporaryDirectory() as tmpdir:
++            episode_dir = Path(tmpdir) / "episode_42"
++            session_dir = episode_dir / "session_20260830_120000"
++            session_dir.mkdir(parents=True)
++
++            (session_dir / "cam_high.mp4").touch()
++            (session_dir / "cam_high_right.mp4").touch()
++            (session_dir / "cam_left_wrist.mp4").touch()
++            (session_dir / "cam_right_wrist.mp4").touch()
++
++            metadata = service._parse_episode(episode_dir)
++
++            assert metadata is not None
++            assert metadata.episode_id == 42
++
++    def test_discover_episodes_nonexistent_path(self, service):
++        """Test discovering episodes with nonexistent path raises FileNotFoundError."""
++        with pytest.raises(FileNotFoundError):
++            service.discover_episodes(Path("/nonexistent/path"))

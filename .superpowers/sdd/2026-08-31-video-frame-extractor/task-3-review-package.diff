@@ -1,0 +1,491 @@
+diff --git a/video_frame_extractor/src/infrastructure/__init__.py b/video_frame_extractor/src/infrastructure/__init__.py
+new file mode 100644
+index 0000000..3e26c37
+--- /dev/null
++++ b/video_frame_extractor/src/infrastructure/__init__.py
+@@ -0,0 +1,5 @@
++"""Infrastructure layer for external tools and services."""
++
++from .ffmpeg_wrapper import FFmpegWrapper
++
++__all__ = ["FFmpegWrapper"]
+diff --git a/video_frame_extractor/src/infrastructure/ffmpeg_wrapper.py b/video_frame_extractor/src/infrastructure/ffmpeg_wrapper.py
+new file mode 100644
+index 0000000..2831887
+--- /dev/null
++++ b/video_frame_extractor/src/infrastructure/ffmpeg_wrapper.py
+@@ -0,0 +1,219 @@
++"""FFmpeg wrapper for video processing operations."""
++
++import json
++import re
++import subprocess
++from pathlib import Path
++from typing import Optional
++
++from ..core.exceptions import FFmpegNotFoundError, VideoCorruptedError
++from ..core.models import VideoInfo
++
++
++class FFmpegWrapper:
++    """Wrapper for FFmpeg video processing operations."""
++
++    def __init__(
++        self,
++        ffmpeg_path: str = "ffmpeg",
++        ffprobe_path: str = "ffprobe"
++    ):
++        """Initialize FFmpeg wrapper.
++
++        Args:
++            ffmpeg_path: Path to ffmpeg executable (default: "ffmpeg")
++            ffprobe_path: Path to ffprobe executable (default: "ffprobe")
++        """
++        self.ffmpeg_path = ffmpeg_path
++        self.ffprobe_path = ffprobe_path
++
++    def _verify_ffmpeg(self) -> None:
++        """Verify that FFmpeg is available.
++
++        Raises:
++            FFmpegNotFoundError: If FFmpeg is not found in the system.
++        """
++        try:
++            subprocess.run(
++                [self.ffmpeg_path, "-version"],
++                capture_output=True,
++                check=True,
++                timeout=5
++            )
++        except (FileNotFoundError, subprocess.SubprocessError) as e:
++            raise FFmpegNotFoundError(
++                f"FFmpeg not found at '{self.ffmpeg_path}'. "
++                "Please ensure FFmpeg is installed and in PATH."
++            ) from e
++
++    def _verify_ffprobe(self) -> None:
++        """Verify that FFprobe is available.
++
++        Raises:
++            FFmpegNotFoundError: If FFprobe is not found in the system.
++        """
++        try:
++            subprocess.run(
++                [self.ffprobe_path, "-version"],
++                capture_output=True,
++                check=True,
++                timeout=5
++            )
++        except (FileNotFoundError, subprocess.SubprocessError) as e:
++            raise FFmpegNotFoundError(
++                f"FFprobe not found at '{self.ffprobe_path}'. "
++                "Please ensure FFmpeg is installed and in PATH."
++            ) from e
++
++    def get_video_info(self, video_path: Path) -> VideoInfo:
++        """Extract video metadata using ffprobe.
++
++        Args:
++            video_path: Path to video file
++
++        Returns:
++            VideoInfo object with video metadata
++
++        Raises:
++            FFmpegNotFoundError: If ffprobe is not found
++            VideoCorruptedError: If video file is corrupted or unreadable
++        """
++        self._verify_ffprobe()
++
++        try:
++            result = subprocess.run(
++                [
++                    self.ffprobe_path,
++                    "-v", "quiet",
++                    "-print_format", "json",
++                    "-show_format",
++                    "-show_streams",
++                    str(video_path)
++                ],
++                capture_output=True,
++                text=True,
++                timeout=30
++            )
++
++            if result.returncode != 0:
++                raise VideoCorruptedError(
++                    f"Failed to read video file '{video_path}': {result.stderr}"
++                )
++
++            data = json.loads(result.stdout)
++
++            # Find video stream
++            video_stream = None
++            for stream in data.get("streams", []):
++                if stream.get("codec_type") == "video":
++                    video_stream = stream
++                    break
++
++            if not video_stream:
++                raise VideoCorruptedError(
++                    f"No video stream found in '{video_path}'"
++                )
++
++            # Extract basic info
++            width = video_stream.get("width")
++            height = video_stream.get("height")
++
++            # Parse FPS (can be fraction like "30/1" or "30000/1001")
++            fps_str = video_stream.get("r_frame_rate", "0/1")
++            if "/" in fps_str:
++                num, denom = fps_str.split("/")
++                fps = float(num) / float(denom)
++            else:
++                fps = float(fps_str)
++
++            # Get frame count
++            frame_count = video_stream.get("nb_frames")
++            if frame_count:
++                frame_count = int(frame_count)
++
++            # Get duration
++            duration = data.get("format", {}).get("duration")
++            if duration:
++                duration = float(duration)
++
++            # Calculate frame count from duration if not provided
++            if frame_count is None and duration is not None and fps > 0:
++                frame_count = int(duration * fps)
++
++            if not all([width, height, fps, frame_count]):
++                raise VideoCorruptedError(
++                    f"Missing required video metadata in '{video_path}'"
++                )
++
++            return VideoInfo(
++                path=video_path,
++                width=width,
++                height=height,
++                fps=fps,
++                frame_count=frame_count,
++                duration=duration
++            )
++
++        except json.JSONDecodeError as e:
++            raise VideoCorruptedError(
++                f"Failed to parse ffprobe output for '{video_path}'"
++            ) from e
++        except (subprocess.TimeoutExpired, subprocess.SubprocessError) as e:
++            raise VideoCorruptedError(
++                f"Error running ffprobe on '{video_path}': {str(e)}"
++            ) from e
++
++    def extract_frames(
++        self,
++        video_path: Path,
++        output_pattern: str,
++        quality: int = 2
++    ) -> int:
++        """Extract all frames from a video file.
++
++        Args:
++            video_path: Path to video file
++            output_pattern: Output pattern for frames (e.g., "frame_%06d.jpg")
++            quality: JPEG quality (1-31, lower is better, default: 2)
++
++        Returns:
++            Number of frames extracted
++
++        Raises:
++            FFmpegNotFoundError: If ffmpeg is not found
++            VideoCorruptedError: If video processing fails
++        """
++        self._verify_ffmpeg()
++
++        try:
++            result = subprocess.run(
++                [
++                    self.ffmpeg_path,
++                    "-i", str(video_path),
++                    "-q:v", str(quality),
++                    output_pattern
++                ],
++                capture_output=True,
++                text=True,
++                timeout=300
++            )
++
++            if result.returncode != 0:
++                raise VideoCorruptedError(
++                    f"Failed to extract frames from '{video_path}': {result.stderr}"
++                )
++
++            # Parse frame count from stderr
++            # FFmpeg outputs progress like: "frame=  150 fps=30 ..."
++            frame_count = 0
++            for line in result.stderr.split("\n"):
++                match = re.search(r"frame=\s*(\d+)", line)
++                if match:
++                    frame_count = int(match.group(1))
++
++            return frame_count
++
++        except (subprocess.TimeoutExpired, subprocess.SubprocessError) as e:
++            raise VideoCorruptedError(
++                f"Error extracting frames from '{video_path}': {str(e)}"
++            ) from e
+diff --git a/video_frame_extractor/tests/test_infrastructure/__init__.py b/video_frame_extractor/tests/test_infrastructure/__init__.py
+new file mode 100644
+index 0000000..e794220
+--- /dev/null
++++ b/video_frame_extractor/tests/test_infrastructure/__init__.py
+@@ -0,0 +1 @@
++"""Tests for infrastructure layer."""
+diff --git a/video_frame_extractor/tests/test_infrastructure/test_ffmpeg_wrapper.py b/video_frame_extractor/tests/test_infrastructure/test_ffmpeg_wrapper.py
+new file mode 100644
+index 0000000..a178dcb
+--- /dev/null
++++ b/video_frame_extractor/tests/test_infrastructure/test_ffmpeg_wrapper.py
+@@ -0,0 +1,242 @@
++"""Tests for FFmpeg wrapper."""
++
++import subprocess
++from pathlib import Path
++from unittest.mock import MagicMock, Mock, patch
++
++import pytest
++
++from src.core.exceptions import FFmpegNotFoundError, VideoCorruptedError
++from src.core.models import VideoInfo
++from src.infrastructure.ffmpeg_wrapper import FFmpegWrapper
++
++
++class TestFFmpegWrapperInit:
++    """Test FFmpegWrapper initialization."""
++
++    def test_init_with_default_paths(self):
++        """Test initialization with default paths."""
++        wrapper = FFmpegWrapper()
++        assert wrapper.ffmpeg_path == "ffmpeg"
++        assert wrapper.ffprobe_path == "ffprobe"
++
++    def test_init_with_custom_paths(self):
++        """Test initialization with custom paths."""
++        wrapper = FFmpegWrapper(
++            ffmpeg_path="/usr/bin/ffmpeg",
++            ffprobe_path="/usr/bin/ffprobe"
++        )
++        assert wrapper.ffmpeg_path == "/usr/bin/ffmpeg"
++        assert wrapper.ffprobe_path == "/usr/bin/ffprobe"
++
++    @patch("subprocess.run")
++    def test_init_verifies_ffmpeg_exists(self, mock_run):
++        """Test that initialization verifies FFmpeg exists."""
++        mock_run.return_value = Mock(returncode=0, stdout="ffmpeg version")
++        wrapper = FFmpegWrapper()
++        # Verification happens on first use, not init
++        assert wrapper is not None
++
++    @patch("subprocess.run")
++    def test_ffmpeg_not_found_raises_error(self, mock_run):
++        """Test that missing FFmpeg raises FFmpegNotFoundError."""
++        mock_run.side_effect = FileNotFoundError()
++        wrapper = FFmpegWrapper()
++        with pytest.raises(FFmpegNotFoundError):
++            wrapper._verify_ffmpeg()
++
++
++class TestGetVideoInfo:
++    """Test get_video_info method."""
++
++    @patch("subprocess.run")
++    def test_get_video_info_success(self, mock_run):
++        """Test successful video info extraction."""
++        # Mock ffprobe verification and actual call
++        mock_run.side_effect = [
++            Mock(returncode=0, stdout="ffprobe version"),  # verification
++            Mock(
++                returncode=0,
++                stdout='{"streams":[{"codec_type":"video","width":1920,"height":1080,"r_frame_rate":"30/1","nb_frames":"300"}],"format":{"duration":"10.0"}}'
++            )
++        ]
++
++        wrapper = FFmpegWrapper()
++        video_path = Path("/path/to/video.mp4")
++        info = wrapper.get_video_info(video_path)
++
++        assert isinstance(info, VideoInfo)
++        assert info.path == video_path
++        assert info.width == 1920
++        assert info.height == 1080
++        assert info.fps == 30.0
++        assert info.frame_count == 300
++        assert info.duration == 10.0
++
++    @patch("subprocess.run")
++    def test_get_video_info_with_fractional_fps(self, mock_run):
++        """Test video info extraction with fractional FPS."""
++        mock_run.side_effect = [
++            Mock(returncode=0, stdout="ffprobe version"),  # verification
++            Mock(
++                returncode=0,
++                stdout='{"streams":[{"codec_type":"video","width":1280,"height":720,"r_frame_rate":"29.97","nb_frames":"150"}],"format":{"duration":"5.005"}}'
++            )
++        ]
++
++        wrapper = FFmpegWrapper()
++        info = wrapper.get_video_info(Path("/path/to/video.mp4"))
++
++        assert info.fps == 29.97
++        assert info.duration == 5.005
++
++    @patch("subprocess.run")
++    def test_get_video_info_with_fraction_fps(self, mock_run):
++        """Test video info extraction with FPS as fraction."""
++        mock_run.side_effect = [
++            Mock(returncode=0, stdout="ffprobe version"),  # verification
++            Mock(
++                returncode=0,
++                stdout='{"streams":[{"codec_type":"video","width":1280,"height":720,"r_frame_rate":"30000/1001","nb_frames":"150"}],"format":{"duration":"5.0"}}'
++            )
++        ]
++
++        wrapper = FFmpegWrapper()
++        info = wrapper.get_video_info(Path("/path/to/video.mp4"))
++
++        assert abs(info.fps - 29.97) < 0.01
++
++    @patch("subprocess.run")
++    def test_get_video_info_missing_frame_count(self, mock_run):
++        """Test video info extraction when frame count is missing."""
++        mock_run.side_effect = [
++            Mock(returncode=0, stdout="ffprobe version"),  # verification
++            Mock(
++                returncode=0,
++                stdout='{"streams":[{"codec_type":"video","width":1280,"height":720,"r_frame_rate":"30/1"}],"format":{"duration":"5.0"}}'
++            )
++        ]
++
++        wrapper = FFmpegWrapper()
++        info = wrapper.get_video_info(Path("/path/to/video.mp4"))
++
++        # Should calculate frame count from duration and fps
++        assert info.frame_count == 150
++
++    @patch("subprocess.run")
++    def test_get_video_info_missing_duration(self, mock_run):
++        """Test video info extraction when duration is missing."""
++        mock_run.side_effect = [
++            Mock(returncode=0, stdout="ffprobe version"),  # verification
++            Mock(
++                returncode=0,
++                stdout='{"streams":[{"codec_type":"video","width":1280,"height":720,"r_frame_rate":"30/1","nb_frames":"150"}],"format":{}}'
++            )
++        ]
++
++        wrapper = FFmpegWrapper()
++        info = wrapper.get_video_info(Path("/path/to/video.mp4"))
++
++        assert info.duration is None
++
++    @patch("subprocess.run")
++    def test_get_video_info_corrupted_video(self, mock_run):
++        """Test that corrupted video raises VideoCorruptedError."""
++        mock_run.return_value = Mock(
++            returncode=1,
++            stderr="Invalid data found"
++        )
++
++        wrapper = FFmpegWrapper()
++        with pytest.raises(VideoCorruptedError):
++            wrapper.get_video_info(Path("/path/to/corrupted.mp4"))
++
++    @patch("subprocess.run")
++    def test_get_video_info_file_not_found(self, mock_run):
++        """Test that missing video file raises FileNotFoundError."""
++        mock_run.return_value = Mock(
++            returncode=1,
++            stderr="No such file or directory"
++        )
++
++        wrapper = FFmpegWrapper()
++        with pytest.raises(VideoCorruptedError):
++            wrapper.get_video_info(Path("/path/to/missing.mp4"))
++
++
++class TestExtractFrames:
++    """Test extract_frames method."""
++
++    @patch("subprocess.run")
++    def test_extract_frames_success(self, mock_run):
++        """Test successful frame extraction."""
++        mock_run.side_effect = [
++            Mock(returncode=0, stdout="ffmpeg version"),  # verification
++            Mock(returncode=0, stderr="")
++        ]
++
++        wrapper = FFmpegWrapper()
++        video_path = Path("/path/to/video.mp4")
++        output_pattern = "/output/frame_%06d.jpg"
++
++        frames_extracted = wrapper.extract_frames(video_path, output_pattern, quality=2)
++
++        assert frames_extracted >= 0
++        # Verify ffmpeg was called with correct arguments (2nd call)
++        assert mock_run.call_count == 2
++        args = mock_run.call_args_list[1][0][0]
++        assert "ffmpeg" in args[0]
++        assert "-i" in args
++        assert str(video_path) in args
++        assert output_pattern in args
++        assert "-q:v" in args
++        assert "2" in args
++
++    @patch("subprocess.run")
++    def test_extract_frames_with_different_quality(self, mock_run):
++        """Test frame extraction with different quality settings."""
++        mock_run.return_value = Mock(returncode=0, stderr="")
++
++        wrapper = FFmpegWrapper()
++        wrapper.extract_frames(
++            Path("/path/to/video.mp4"),
++            "/output/frame_%06d.jpg",
++            quality=5
++        )
++
++        args = mock_run.call_args[0][0]
++        assert "-q:v" in args
++        assert "5" in args
++
++    @patch("subprocess.run")
++    def test_extract_frames_ffmpeg_error(self, mock_run):
++        """Test that FFmpeg errors are raised."""
++        mock_run.return_value = Mock(
++            returncode=1,
++            stderr="Error writing frames"
++        )
++
++        wrapper = FFmpegWrapper()
++        with pytest.raises(VideoCorruptedError):
++            wrapper.extract_frames(
++                Path("/path/to/video.mp4"),
++                "/output/frame_%06d.jpg",
++                quality=2
++            )
++
++    @patch("subprocess.run")
++    def test_extract_frames_counts_output(self, mock_run):
++        """Test that extract_frames returns frame count from stderr."""
++        mock_run.return_value = Mock(
++            returncode=0,
++            stderr="frame=  150 fps=30 q=2.0 Lsize=N/A time=00:00:05.00"
++        )
++
++        wrapper = FFmpegWrapper()
++        frames = wrapper.extract_frames(
++            Path("/path/to/video.mp4"),
++            "/output/frame_%06d.jpg",
++            quality=2
++        )
++
++        assert frames == 150

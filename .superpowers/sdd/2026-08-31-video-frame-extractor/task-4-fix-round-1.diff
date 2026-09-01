@@ -1,0 +1,95 @@
+diff --git a/video_frame_extractor/src/repositories/file_repository.py b/video_frame_extractor/src/repositories/file_repository.py
+index 9521204..98d3e24 100644
+--- a/video_frame_extractor/src/repositories/file_repository.py
++++ b/video_frame_extractor/src/repositories/file_repository.py
+@@ -43,26 +43,27 @@ class FileRepository:
+         def get_episode_number(path: Path) -> int:
+             try:
+                 return int(path.name.split("_")[1])
+             except (IndexError, ValueError):
+                 return 0
+ 
+         episodes.sort(key=get_episode_number)
+ 
+         return episodes
+ 
+-    def create_output_structure(self, output_dir: Path, mode: OutputMode) -> None:
++    def create_output_structure(self, output_dir: Path, mode: OutputMode, episode_id: int = None) -> None:
+         """Create output directory structure based on mode.
+ 
+         Args:
+             output_dir: Output directory path
+             mode: Output mode (SEPARATE or SHARED)
++            episode_id: Episode ID (optional, used for SEPARATE mode organization)
+         """
+         # Create main output directory
+         output_dir.mkdir(parents=True, exist_ok=True)
+ 
+         # For Mode A (SEPARATE), create subdirectories for each camera
+         if mode == OutputMode.SEPARATE:
+             for camera_name in self.settings.CAMERA_NAMES:
+                 camera_dir = output_dir / camera_name
+                 camera_dir.mkdir(parents=True, exist_ok=True)
+ 
+diff --git a/video_frame_extractor/tests/test_repositories/test_file_repository.py b/video_frame_extractor/tests/test_repositories/test_file_repository.py
+index b880096..023f78e 100644
+--- a/video_frame_extractor/tests/test_repositories/test_file_repository.py
++++ b/video_frame_extractor/tests/test_repositories/test_file_repository.py
+@@ -82,53 +82,53 @@ class TestFileRepository:
+ 
+     def test_scan_episodes_nonexistent_path(self, repository):
+         """Test scanning nonexistent path raises FileNotFoundError."""
+         with pytest.raises(FileNotFoundError):
+             repository.scan_episodes(Path("/nonexistent/path"))
+ 
+     def test_create_output_structure_mode_a(self, repository):
+         """Test creating output structure for Mode A (SEPARATE)."""
+         with TemporaryDirectory() as tmpdir:
+             output_dir = Path(tmpdir) / "output"
+-            repository.create_output_structure(output_dir, OutputMode.SEPARATE)
++            repository.create_output_structure(output_dir, OutputMode.SEPARATE, episode_id=0)
+ 
+             assert output_dir.exists()
+             assert (output_dir / "cam_high").exists()
+             assert (output_dir / "cam_high_right").exists()
+             assert (output_dir / "cam_left_wrist").exists()
+             assert (output_dir / "cam_right_wrist").exists()
+ 
+     def test_create_output_structure_mode_b(self, repository):
+         """Test creating output structure for Mode B (SHARED)."""
+         with TemporaryDirectory() as tmpdir:
+             output_dir = Path(tmpdir) / "output"
+-            repository.create_output_structure(output_dir, OutputMode.SHARED)
++            repository.create_output_structure(output_dir, OutputMode.SHARED, episode_id=0)
+ 
+             assert output_dir.exists()
+             # Mode B should create a single shared directory
+             subdirs = list(output_dir.iterdir())
+             assert len(subdirs) == 0  # Just the parent directory, no subdirs
+ 
+     def test_create_output_structure_existing_directory(self, repository):
+         """Test creating output structure with existing directory doesn't fail."""
+         with TemporaryDirectory() as tmpdir:
+             output_dir = Path(tmpdir) / "output"
+             output_dir.mkdir()
+ 
+             # Should not raise error
+-            repository.create_output_structure(output_dir, OutputMode.SEPARATE)
++            repository.create_output_structure(output_dir, OutputMode.SEPARATE, episode_id=0)
+             assert output_dir.exists()
+ 
+     def test_create_output_structure_uses_camera_names_from_settings(self):
+         """Test that create_output_structure uses camera names from settings."""
+         custom_settings = Settings()
+         custom_settings.CAMERA_NAMES = ("cam1", "cam2", "cam3")
+         repository = FileRepository(custom_settings)
+ 
+         with TemporaryDirectory() as tmpdir:
+             output_dir = Path(tmpdir) / "output"
+-            repository.create_output_structure(output_dir, OutputMode.SEPARATE)
++            repository.create_output_structure(output_dir, OutputMode.SEPARATE, episode_id=1)
+ 
+             assert (output_dir / "cam1").exists()
+             assert (output_dir / "cam2").exists()
+             assert (output_dir / "cam3").exists()
+             assert not (output_dir / "cam_high").exists()

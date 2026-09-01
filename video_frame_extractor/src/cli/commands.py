@@ -69,4 +69,15 @@ Examples:
     if parsed_args.workers <= 0:
         parser.error("--workers must be a positive integer (> 0)")
 
+    # Validate input path exists and is a directory
+    if not parsed_args.input.exists():
+        parser.error(f"--input directory does not exist: {parsed_args.input}")
+    if not parsed_args.input.is_dir():
+        parser.error(f"--input must be a directory, not a file: {parsed_args.input}")
+
+    # Validate output parent directory exists or is creatable
+    output_parent = parsed_args.output.parent
+    if not output_parent.exists():
+        parser.error(f"--output parent directory does not exist: {output_parent}")
+
     return parsed_args

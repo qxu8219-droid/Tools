@@ -64,7 +64,8 @@ class FileRepository:
         # For Mode A (SEPARATE), create subdirectories for each camera
         if mode == OutputMode.SEPARATE:
             for camera_name in self.settings.CAMERA_NAMES:
-                camera_dir = output_dir / camera_name
+                # Add observation.images. prefix to match output strategy
+                camera_dir = output_dir / f"observation.images.{camera_name}"
                 camera_dir.mkdir(parents=True, exist_ok=True)
 
         # For Mode B (SHARED), just the main directory is needed

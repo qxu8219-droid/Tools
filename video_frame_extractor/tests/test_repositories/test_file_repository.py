@@ -92,10 +92,10 @@ class TestFileRepository:
             repository.create_output_structure(output_dir, OutputMode.SEPARATE, episode_id=0)
 
             assert output_dir.exists()
-            assert (output_dir / "cam_high").exists()
-            assert (output_dir / "cam_high_right").exists()
-            assert (output_dir / "cam_left_wrist").exists()
-            assert (output_dir / "cam_right_wrist").exists()
+            assert (output_dir / "observation.images.cam_high").exists()
+            assert (output_dir / "observation.images.cam_high_right").exists()
+            assert (output_dir / "observation.images.cam_left_wrist").exists()
+            assert (output_dir / "observation.images.cam_right_wrist").exists()
 
     def test_create_output_structure_mode_b(self, repository):
         """Test creating output structure for Mode B (SHARED)."""
@@ -128,7 +128,7 @@ class TestFileRepository:
             output_dir = Path(tmpdir) / "output"
             repository.create_output_structure(output_dir, OutputMode.SEPARATE, episode_id=1)
 
-            assert (output_dir / "cam1").exists()
-            assert (output_dir / "cam2").exists()
-            assert (output_dir / "cam3").exists()
-            assert not (output_dir / "cam_high").exists()
+            assert (output_dir / "observation.images.cam1").exists()
+            assert (output_dir / "observation.images.cam2").exists()
+            assert (output_dir / "observation.images.cam3").exists()
+            assert not (output_dir / "observation.images.cam_high").exists()

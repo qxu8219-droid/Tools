@@ -151,9 +151,15 @@ class EpisodeService:
         Returns:
             CameraSet with paths to camera video files
         """
+        # Build camera paths dynamically from self.camera_names
+        camera_paths = {
+            camera_name: session_dir / f"{camera_name}.mp4"
+            for camera_name in self.camera_names
+        }
+
         return CameraSet(
-            cam_high=session_dir / "cam_high.mp4",
-            cam_high_right=session_dir / "cam_high_right.mp4",
-            cam_left_wrist=session_dir / "cam_left_wrist.mp4",
-            cam_right_wrist=session_dir / "cam_right_wrist.mp4",
+            cam_high=camera_paths["cam_high"],
+            cam_high_right=camera_paths["cam_high_right"],
+            cam_left_wrist=camera_paths["cam_left_wrist"],
+            cam_right_wrist=camera_paths["cam_right_wrist"],
         )
